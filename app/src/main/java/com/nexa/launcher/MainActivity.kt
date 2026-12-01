@@ -343,6 +343,15 @@ class MainActivity : Activity() {
     private var batteryReceiverRegistered = false
     private var lastBatteryPercent = -1
     private var lastDeviceTemperature = Float.NaN
+    private val deviceTemperatureTick = object : Runnable {
+        override fun run() {
+            if (activityResumed) {
+                val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                updateDeviceTemperature(batteryIntent)
+                mainHandler.postDelayed(this, 5000L)
+            }
+        }
+    }
     private val weatherTick = object : Runnable {
         override fun run() {
             if (activityResumed) {
@@ -732,8 +741,8 @@ class MainActivity : Activity() {
         loadApps()
     }
 
-    private fun updateBatteryStatus(intent: Intent?) {
-        if (!::batteryLabel.isInitialized || !::batteryIcon.isInitialized) return
+    private fun updateDeviceTemperature(intent: Intent?) {
+        if (!::deviceTempLabel.isInitialized) return
         val rawTemperature = intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
         if (rawTemperature != Int.MIN_VALUE && rawTemperature > 0) {
             val temperature = rawTemperature / 10f
@@ -744,6 +753,11 @@ class MainActivity : Activity() {
         } else {
             deviceTempLabel.text = localized("Device") + " --" + temperatureUnitSymbol()
         }
+    }
+
+    private fun updateBatteryStatus(intent: Intent?) {
+        if (!::batteryLabel.isInitialized || !::batteryIcon.isInitialized) return
+        updateDeviceTemperature(intent)
         val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
         if (level < 0 || scale <= 0) {
@@ -1216,10 +1230,14 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(weatherTick)
         refreshWeather()
         mainHandler.postDelayed(weatherTick, 30 * 60 * 1000L)
+        mainHandler.removeCallbacks(deviceTemperatureTick)
+        deviceTemperatureTick.run()
     }
 
     override fun onPause() {
         activityResumed = false
+        mainHandler.removeCallbacks(deviceTemperatureTick)
+        mainHandler.removeCallbacks(weatherTick)
         trimLoopPending = false
         super.onPause()
         mainHandler.removeCallbacks(clockTick)
